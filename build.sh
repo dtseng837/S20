@@ -495,13 +495,21 @@ CONFIG_VERSION_MANUFACTURER="Kinsum@$version_number"
 CONFIG_VERSION_NUMBER="$version_number"
 EOF
 
-    # --- 追加 v7.6.6.1 驱动配置，覆盖默认的 7.6.7.3 ---
+    # 清理基础配置中已有的驱动版本和固件选择
+    sed -i '/^CONFIG_MTK_MT_WIFI_DRIVER_VERSION_7673=y/d' "$config_path"
+    sed -i '/^CONFIG_MTK_MT_WIFI_DRIVER_VERSION_7672=y/d' "$config_path"
+    sed -i '/^CONFIG_MTK_MT_WIFI_DRIVER_VERSION_7661=y/d' "$config_path"
+    sed -i '/^CONFIG_MTK_MT_WIFI_MT7986_20260601=y/d' "$config_path"
+    sed -i '/^CONFIG_MTK_MT_WIFI_MT7986_20230808=y/d' "$config_path"
+    sed -i '/^CONFIG_MTK_MT_WIFI_FIRMWARE_PATH_MT7986=/d' "$config_path"
+
+    # 写入明确的 7661 + 20230808 选择
     cat >> "$config_path" << 'EOF'
+# CONFIG_MTK_MT_WIFI_DRIVER_VERSION_7672 is not set
 # CONFIG_MTK_MT_WIFI_DRIVER_VERSION_7673 is not set
 CONFIG_MTK_MT_WIFI_DRIVER_VERSION_7661=y
-CONFIG_MTK_MT_WIFI_FIRMWARE_PATH_MT7986="mt7986-fw-20230808"
-CONFIG_MTK_MT_WIFI_MT7986_20230808=y
 # CONFIG_MTK_MT_WIFI_MT7986_20260601 is not set
+CONFIG_MTK_MT_WIFI_MT7986_20230808=y
 EOF
 }
 
