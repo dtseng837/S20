@@ -3,6 +3,11 @@
 set -e
 set -o pipefail
 
+# 非交互环境终端与 Kconfig 行为设置
+export TERM=xterm-256color
+export TERMINFO=/usr/share/terminfo
+export KCONFIG_OVERWRITECONFIG=1
+
 # 定位 wrt_core，兼容仓库根目录或上级目录调用。
 if [ -d "wrt_core" ]; then
     WRT_CORE_PATH="wrt_core"
@@ -471,15 +476,33 @@ fi
 
 apply_config() {
     local fragment
+    local config_path="$BASE_PATH/../$BUILD_DIR/.config"
 
-    \cp -f "$CONFIG_FILE" "$BASE_PATH/../$BUILD_DIR/.config"
+    \cp -f "$CONFIG_FILE" "$config_path"
 
-    cat "$BASE_PATH/deconfig/compile_base.config" >> "$BASE_PATH/../$BUILD_DIR/.config"
+    cat "$BASE_PATH/deconfig/compile_base.config" >> "$config_path"
 
     for fragment in "${EFFECTIVE_CONFIG_FRAGMENTS[@]}"; do
-        cat "$CONFIG_FRAGMENT_DIR/$fragment.config" >> "$BASE_PATH/../$BUILD_DIR/.config"
+        cat "$CONFIG_FRAGMENT_DIR/$fragment.config" >> "$config_path"
     done
 
+    sed -i '/^CONFIG_VERSION_DIST=/d; /^CONFIG_VERSION_MANUFACTURER=/d; /^CONFIG_VERSION_NUMBER=/d' "$config_path"
+
+    version_number="${version_number:-$(date +%Y%m%d)}"
+    cat >> "$config_path" << EOF
+CONFIG_VERSION_DIST="KinWRT"
+CONFIG_VERSION_MANUFACTURER="Kinsum@$version_number"
+CONFIG_VERSION_NUMBER="$version_number"
+EOF
+
+    # --- 追加 v7.6.6.1 驱动配置，覆盖默认的 7.6.7.3 ---
+    cat >> "$config_path" << 'EOF'
+# CONFIG_MTK_MT_WIFI_DRIVER_VERSION_7673 is not set
+CONFIG_MTK_MT_WIFI_DRIVER_VERSION_7661=y
+CONFIG_MTK_MT_WIFI_FIRMWARE_PATH_MT7986="mt7986-fw-20230808"
+CONFIG_MTK_MT_WIFI_MT7986_20230808=y
+# CONFIG_MTK_MT_WIFI_MT7986_20260601 is not set
+EOF
 }
 
 verify_apk_config() {
@@ -631,10 +654,27 @@ print_config_fragment_summary
 remove_uhttpd_dependency
 
 cd "$BASE_PATH/../$BUILD_DIR"
+
+# 验证 .config 确实已生成
+if [ ! -f .config ]; then
+    echo "FATAL: .config 不存在，apply_config 可能失败或路径错误" >&2
+    exit 1
+fi
+
+# 强制 xargs 在无输入时不执行，避免 sed 空参数错误
+export XARGS="xargs -r"
+
 source "$BASE_PATH/modules/verify.sh"
 target_makefile="target/linux/mediatek/Makefile"
 verify_expected_kernel_version "$EXPECTED_KERNEL" "$target_makefile"
 make defconfig
+
+# 校验 7661 驱动配置是否被 defconfig 接受
+if ! grep -q "CONFIG_MTK_MT_WIFI_DRIVER_VERSION_7661=y" .config; then
+    echo "FATAL: 7661 驱动配置被 defconfig 丢弃，源码树可能不支持 7.6.6.1" >&2
+    exit 1
+fi
+
 verify_apk_config
 verify_daed_config .config "$DAED_PACKAGES_ENABLED"
 verify_honk_config .config "$HONK_PACKAGES_ENABLED"
